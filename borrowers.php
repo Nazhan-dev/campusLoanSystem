@@ -1,0 +1,193 @@
+<?php
+require_once 'config/db.php';
+include 'includes/header.php';
+
+$msg = '';
+$err = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
+    try {
+        if ($action === 'add') {
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare("INSERT INTO BORROWER (BorrowerID, BorrowerName, BorrowerEmail, BorrowerPhone, BorrowerType) VALUES (?, ?, ?, ?, ?)");
+            $stmt->execute([
+                trim($_POST['BorrowerID']),
+                trim($_POST['BorrowerName']),
+                trim($_POST['BorrowerEmail']),
+                trim($_POST['BorrowerPhone']),
+                $_POST['BorrowerType']
+            ]);
+            if ($_POST['BorrowerType'] === 'Student') {
+                $stmt2 = $pdo->prepare("INSERT INTO STUDENT (BorrowerID, Programme, StudyYear) VALUES (?, ?, ?)");
+                $stmt2->execute([trim($_POST['BorrowerID']), trim($_POST['Programme']), (int)$_POST['StudyYear']]);
+            } else {
+                $stmt2 = $pdo->prepare("INSERT INTO STAFF (BorrowerID, Department, OfficeExtension) VALUES (?, ?, ?)");
+                $stmt2->execute([trim($_POST['BorrowerID']), trim($_POST['Department']), trim($_POST['OfficeExtension'])]);
+            }
+            $pdo->commit();
+            $msg = "Borrower added successfully.";
+        } elseif ($action === 'update') {
+            $stmt = $pdo->prepare("UPDATE BORROWER SET BorrowerName = ?, BorrowerEmail = ?, BorrowerPhone = ? WHERE BorrowerID = ?");
+            $stmt->execute([
+                trim($_POST['BorrowerName']),
+                trim($_POST['BorrowerEmail']),
+                trim($_POST['BorrowerPhone']),
+                trim($_POST['BorrowerID'])
+            ]);
+            $msg = "Borrower updated successfully.";
+        } elseif ($action === 'delete') {
+            $stmt = $pdo->prepare("DELETE FROM BORROWER WHERE BorrowerID = ?");
+            $stmt->execute([trim($_POST['BorrowerID'])]);
+            $msg = "Borrower deleted successfully.";
+        }
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        $err = "Operation failed: " . $e->getMessage();
+    }
+}
+
+$filterType = $_GET['type'] ?? 'All';
+$sql = "
+    SELECT b.BorrowerID, b.BorrowerName, b.BorrowerEmail, b.BorrowerPhone, b.BorrowerType,
+           s.Programme, s.StudyYear, st.Department, st.OfficeExtension,
+           COUNT(DISTINCT l.LoanID) AS TotalLoans,
+           SUM(CASE WHEN li.ReturnDate IS NULL AND li.EquipmentID IS NOT NULL THEN 1 ELSE 0 END) AS CurrentlyBorrowed
+    FROM BORROWER b
+    LEFT JOIN STUDENT s ON b.BorrowerID = s.BorrowerID
+    LEFT JOIN STAFF st ON b.BorrowerID = st.BorrowerID
+    LEFT JOIN LOAN l ON b.BorrowerID = l.BorrowerID
+    LEFT JOIN LOAN_ITEM li ON l.LoanID = li.LoanID
+";
+if ($filterType === 'Student' || $filterType === 'Staff') {
+    $sql .= " WHERE b.BorrowerType = " . $pdo->quote($filterType);
+}
+$sql .= "
+    GROUP BY b.BorrowerID, b.BorrowerName, b.BorrowerEmail, b.BorrowerPhone, b.BorrowerType,
+             s.Programme, s.StudyYear, st.Department, st.OfficeExtension
+    ORDER BY b.BorrowerType, b.BorrowerID
+";
+$borrowers = $pdo->query($sql)->fetchAll();
+?>
+
+<div class="page-header">
+    <h2>Borrowers Management &amp; Summary</h2>
+    <div>
+        <a href="borrowers.php?type=All" class="btn btn-sm <?= $filterType === 'All' ? 'btn-primary' : 'btn-gold' ?>">All</a>
+        <a href="borrowers.php?type=Student" class="btn btn-sm <?= $filterType === 'Student' ? 'btn-primary' : 'btn-gold' ?>">Students</a>
+        <a href="borrowers.php?type=Staff" class="btn btn-sm <?= $filterType === 'Staff' ? 'btn-primary' : 'btn-gold' ?>">Staff</a>
+    </div>
+</div>
+
+<?php if ($msg): ?><div class="alert alert-success"><?= htmlspecialchars($msg) ?></div><?php endif; ?>
+<?php if ($err): ?><div class="alert alert-danger"><?= htmlspecialchars($err) ?></div><?php endif; ?>
+
+<div class="card">
+    <h3>Add New Borrower</h3>
+    <form method="post">
+        <input type="hidden" name="action" value="add">
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Borrower ID</label>
+                <input type="text" name="BorrowerID" placeholder="e.g. B011" required>
+            </div>
+            <div class="form-group">
+                <label>Full Name</label>
+                <input type="text" name="BorrowerName" placeholder="Full Name" required>
+            </div>
+            <div class="form-group">
+                <label>UNIMAS Email</label>
+                <input type="email" name="BorrowerEmail" placeholder="123456@siswa.unimas.my" required>
+            </div>
+            <div class="form-group">
+                <label>Phone</label>
+                <input type="text" name="BorrowerPhone" placeholder="0123456789" required>
+            </div>
+            <div class="form-group">
+                <label>Borrower Type</label>
+                <select name="BorrowerType" id="borrowerTypeSelect" onchange="toggleSubtype()" required>
+                    <option value="Student">Student</option>
+                    <option value="Staff">Staff</option>
+                </select>
+            </div>
+            <div class="form-group subtype-student">
+                <label>Programme (Student)</label>
+                <input type="text" name="Programme" placeholder="e.g. Software Engineering">
+            </div>
+            <div class="form-group subtype-student">
+                <label>Study Year (1-6)</label>
+                <input type="number" name="StudyYear" min="1" max="6" value="2">
+            </div>
+            <div class="form-group subtype-staff" style="display:none;">
+                <label>Faculty / Department (Staff)</label>
+                <input type="text" name="Department" placeholder="e.g. Faculty Engineering">
+            </div>
+            <div class="form-group subtype-staff" style="display:none;">
+                <label>Office Extension (Staff)</label>
+                <input type="text" name="OfficeExtension" placeholder="e.g. 2106">
+            </div>
+        </div>
+        <div style="margin-top:14px;">
+            <button type="submit" class="btn btn-primary">Add Borrower</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Registered Borrowers (Grouped by Type — Requirement 2b-i)</h3>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Type</th>
+                    <th>Borrower ID</th>
+                    <th>Name</th>
+                    <th>Email / Phone</th>
+                    <th>Programme / Faculty</th>
+                    <th>Total Loans</th>
+                    <th>Currently Borrowed</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($borrowers as $b): ?>
+                <tr>
+                    <td><span class="badge badge-<?= strtolower($b['BorrowerType']) ?>"><?= htmlspecialchars($b['BorrowerType']) ?></span></td>
+                    <td><strong><?= htmlspecialchars($b['BorrowerID']) ?></strong></td>
+                    <td><?= htmlspecialchars($b['BorrowerName']) ?></td>
+                    <td>
+                        <?= htmlspecialchars($b['BorrowerEmail']) ?><br>
+                        <small style="color:var(--muted)"><?= htmlspecialchars($b['BorrowerPhone']) ?></small>
+                    </td>
+                    <td>
+                        <?php if ($b['BorrowerType'] === 'Student'): ?>
+                            <?= htmlspecialchars($b['Programme'] ?? '-') ?> (Year <?= (int)($b['StudyYear'] ?? 0) ?>)
+                        <?php else: ?>
+                            <?= htmlspecialchars($b['Department'] ?? '-') ?> (Ext: <?= htmlspecialchars($b['OfficeExtension'] ?? '-') ?>)
+                        <?php endif; ?>
+                    </td>
+                    <td><strong><?= (int)$b['TotalLoans'] ?></strong></td>
+                    <td><strong><?= (int)$b['CurrentlyBorrowed'] ?></strong></td>
+                    <td>
+                        <form method="post" style="display:inline;" onsubmit="return confirm('Delete borrower <?= htmlspecialchars($b['BorrowerID']) ?>?');">
+                            <input type="hidden" name="action" value="delete">
+                            <input type="hidden" name="BorrowerID" value="<?= htmlspecialchars($b['BorrowerID']) ?>">
+                            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+function toggleSubtype() {
+    var type = document.getElementById('borrowerTypeSelect').value;
+    document.querySelectorAll('.subtype-student').forEach(el => el.style.display = (type === 'Student') ? 'block' : 'none');
+    document.querySelectorAll('.subtype-staff').forEach(el => el.style.display = (type === 'Staff') ? 'block' : 'none');
+}
+</script>
+
+<?php include 'includes/footer.php'; ?>
