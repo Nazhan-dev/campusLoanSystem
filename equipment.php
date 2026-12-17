@@ -9,24 +9,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     try {
         if ($action === 'add') {
-            $stmt = $pdo->prepare("INSERT INTO EQUIPMENT (EquipmentID, SerialNumber, Model, ConditionStatus, AvailabilityStatus, TypeID) VALUES (?, ?, ?, ?, ?, ?)");
-            $stmt->execute([
-                trim($_POST['EquipmentID']),
-                trim($_POST['SerialNumber']),
-                trim($_POST['Model']),
-                $_POST['ConditionStatus'],
-                $_POST['AvailabilityStatus'],
-                $_POST['TypeID']
-            ]);
+            withRepeatableRead($pdo, function (PDO $pdo) {
+                $stmt = $pdo->prepare("INSERT INTO EQUIPMENT (EquipmentID, SerialNumber, Model, ConditionStatus, AvailabilityStatus, TypeID) VALUES (?, ?, ?, ?, ?, ?)");
+                $stmt->execute([
+                    trim($_POST['EquipmentID']),
+                    trim($_POST['SerialNumber']),
+                    trim($_POST['Model']),
+                    $_POST['ConditionStatus'],
+                    $_POST['AvailabilityStatus'],
+                    $_POST['TypeID']
+                ]);
+            });
             $msg = "Equipment item added.";
         } elseif ($action === 'update') {
-            // Updating EQUIPMENT fires trg_equipment_before_update -> logs to EQUIPMENT_HIST!
-            $stmt = $pdo->prepare("UPDATE EQUIPMENT SET ConditionStatus = ?, AvailabilityStatus = ? WHERE EquipmentID = ?");
-            $stmt->execute([$_POST['ConditionStatus'], $_POST['AvailabilityStatus'], trim($_POST['EquipmentID'])]);
+            $equipId = trim($_POST['EquipmentID']);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($equipId) {
+                // Pessimistic row-level lock prevents lost updates against concurrent loan/return transactions
+                $stmtLock = $pdo->prepare("SELECT AvailabilityStatus FROM EQUIPMENT WHERE EquipmentID = ? FOR UPDATE");
+                $stmtLock->execute([$equipId]);
+                if (!$stmtLock->fetch()) {
+                    throw new Exception("Equipment item not found.");
+                }
+                // Updating EQUIPMENT fires trigger -> logs to EQUIPMENT_HIST
+                $stmt = $pdo->prepare("UPDATE EQUIPMENT SET ConditionStatus = ?, AvailabilityStatus = ? WHERE EquipmentID = ?");
+                $stmt->execute([$_POST['ConditionStatus'], $_POST['AvailabilityStatus'], $equipId]);
+            });
             $msg = "Equipment updated (previous values automatically logged to EQUIPMENT_HIST).";
         } elseif ($action === 'delete') {
-            $stmt = $pdo->prepare("DELETE FROM EQUIPMENT WHERE EquipmentID = ?");
-            $stmt->execute([trim($_POST['EquipmentID'])]);
+            $equipId = trim($_POST['EquipmentID']);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($equipId) {
+                $stmtLock = $pdo->prepare("SELECT AvailabilityStatus FROM EQUIPMENT WHERE EquipmentID = ? FOR UPDATE");
+                $stmtLock->execute([$equipId]);
+                $eq = $stmtLock->fetch();
+                if (!$eq) {
+                    throw new Exception("Equipment item not found.");
+                }
+                if ($eq['AvailabilityStatus'] === 'On Loan') {
+                    throw new Exception("Cannot delete equipment while it is currently On Loan.");
+                }
+                $stmt = $pdo->prepare("DELETE FROM EQUIPMENT WHERE EquipmentID = ?");
+                $stmt->execute([$equipId]);
+            });
             $msg = "Equipment deleted.";
         }
     } catch (Exception $e) {
@@ -46,7 +69,7 @@ $items = $pdo->query("
 $history = $pdo->query("
     SELECT h.*, et.TypeName
     FROM EQUIPMENT_HIST h
-    JOIN EQUIPMENT_TYPE et ON h.OldTypeID = et.TypeID
+    JOIN EQUIPMENT_TYPE et ON h.PrevTypeID = et.TypeID
     ORDER BY h.ChangedAt DESC, h.HistID DESC
     LIMIT 15
 ")->fetchAll();
@@ -98,6 +121,7 @@ $history = $pdo->query("
                 <label>Availability</label>
                 <select name="AvailabilityStatus">
                     <option value="Available">Available</option>
+                    <option value="Under Maintenance">Under Maintenance</option>
                     <option value="Maintenance">Maintenance</option>
                 </select>
             </div>
@@ -129,7 +153,7 @@ $history = $pdo->query("
                 <?php
                     $badgeClass = 'badge-available';
                     if ($it['AvailabilityStatus'] === 'On Loan') $badgeClass = 'badge-onloan';
-                    if ($it['AvailabilityStatus'] === 'Maintenance') $badgeClass = 'badge-maintenance';
+                    if ($it['AvailabilityStatus'] === 'Maintenance' || $it['AvailabilityStatus'] === 'Under Maintenance') $badgeClass = 'badge-maintenance';
                 ?>
                 <tr>
                     <td><strong><?= htmlspecialchars($it['EquipmentID']) ?></strong></td>
@@ -149,7 +173,7 @@ $history = $pdo->query("
                                 <?php endforeach; ?>
                             </select>
                             <select name="AvailabilityStatus" style="padding:4px;font-size:0.8rem;">
-                                <?php foreach (['Available', 'On Loan', 'Maintenance'] as $a): ?>
+                                <?php foreach (['Available', 'On Loan', 'Under Maintenance', 'Maintenance'] as $a): ?>
                                     <option value="<?= $a ?>" <?= $it['AvailabilityStatus'] === $a ? 'selected' : '' ?>><?= $a ?></option>
                                 <?php endforeach; ?>
                             </select>
@@ -187,11 +211,11 @@ $history = $pdo->query("
             <?php foreach ($history as $h): ?>
                 <tr>
                     <td><?= (int)$h['HistID'] ?></td>
-                    <td><strong><?= htmlspecialchars($h['EquipmentID']) ?></strong></td>
-                    <td><?= htmlspecialchars($h['OldModel']) ?></td>
+                    <td><strong><?= htmlspecialchars($h['EquipmentID'] ?? 'Deleted') ?></strong></td>
+                    <td><?= htmlspecialchars($h['PrevModel']) ?></td>
                     <td><?= htmlspecialchars($h['TypeName']) ?></td>
-                    <td><?= htmlspecialchars($h['OldConditionStatus']) ?></td>
-                    <td><?= htmlspecialchars($h['OldAvailabilityStatus']) ?></td>
+                    <td><?= htmlspecialchars($h['PrevConditionStatus']) ?></td>
+                    <td><?= htmlspecialchars($h['PrevAvailabilityStatus']) ?></td>
                     <td><?= htmlspecialchars($h['ChangedAt']) ?></td>
                 </tr>
             <?php endforeach; ?>

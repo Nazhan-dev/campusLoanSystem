@@ -9,16 +9,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     try {
         if ($action === 'add') {
-            $stmt = $pdo->prepare("INSERT INTO OFFICER (OfficerID, OfficerName, OfficerEmail) VALUES (?, ?, ?)");
-            $stmt->execute([trim($_POST['OfficerID']), trim($_POST['OfficerName']), trim($_POST['OfficerEmail'])]);
+            withRepeatableRead($pdo, function (PDO $pdo) {
+                $stmt = $pdo->prepare("INSERT INTO OFFICER (OfficerID, OfficerName, OfficerEmail) VALUES (?, ?, ?)");
+                $stmt->execute([trim($_POST['OfficerID']), trim($_POST['OfficerName']), trim($_POST['OfficerEmail'])]);
+            });
             $msg = "Officer added successfully.";
         } elseif ($action === 'update') {
-            $stmt = $pdo->prepare("UPDATE OFFICER SET OfficerName = ?, OfficerEmail = ? WHERE OfficerID = ?");
-            $stmt->execute([trim($_POST['OfficerName']), trim($_POST['OfficerEmail']), trim($_POST['OfficerID'])]);
+            $officerId = trim($_POST['OfficerID']);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($officerId) {
+                $stmtLock = $pdo->prepare("SELECT OfficerID FROM OFFICER WHERE OfficerID = ? FOR UPDATE");
+                $stmtLock->execute([$officerId]);
+                if (!$stmtLock->fetch()) {
+                    throw new Exception("Officer not found.");
+                }
+                $stmt = $pdo->prepare("UPDATE OFFICER SET OfficerName = ?, OfficerEmail = ? WHERE OfficerID = ?");
+                $stmt->execute([trim($_POST['OfficerName']), trim($_POST['OfficerEmail']), $officerId]);
+            });
             $msg = "Officer updated successfully.";
         } elseif ($action === 'delete') {
-            $stmt = $pdo->prepare("DELETE FROM OFFICER WHERE OfficerID = ?");
-            $stmt->execute([trim($_POST['OfficerID'])]);
+            $officerId = trim($_POST['OfficerID']);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($officerId) {
+                $stmtLock = $pdo->prepare("SELECT OfficerID FROM OFFICER WHERE OfficerID = ? FOR UPDATE");
+                $stmtLock->execute([$officerId]);
+                if (!$stmtLock->fetch()) {
+                    throw new Exception("Officer not found.");
+                }
+                $stmt = $pdo->prepare("DELETE FROM OFFICER WHERE OfficerID = ?");
+                $stmt->execute([$officerId]);
+            });
             $msg = "Officer deleted successfully.";
         }
     } catch (Exception $e) {

@@ -27,55 +27,60 @@ include 'includes/header.php';
 $startYear = isset($_GET['start_year']) ? (int)$_GET['start_year'] : 2025;
 $endYear   = isset($_GET['end_year'])   ? (int)$_GET['end_year']   : 2026;
 
-// 2(b)(iv) Overdue Equipment Items
-$overdueItems = $pdo->query("
-    SELECT l.LoanID, b.BorrowerName, b.BorrowerEmail, b.BorrowerPhone,
-           li.EquipmentID, e.Model, li.DueDate,
-           DATEDIFF(CURDATE(), li.DueDate) AS DaysOverdue
-    FROM LOAN_ITEM li
-    JOIN LOAN l ON li.LoanID = l.LoanID
-    JOIN BORROWER b ON l.BorrowerID = b.BorrowerID
-    JOIN EQUIPMENT e ON li.EquipmentID = e.EquipmentID
-    WHERE li.ReturnDate IS NULL AND li.DueDate < CURDATE()
-    ORDER BY DaysOverdue DESC
-")->fetchAll();
+// Read-only REPEATABLE READ snapshot ensures overdue, quarterly, and annual figures are mutually consistent
+[$overdueItems, $quarterlyReport, $annualReport] = withRepeatableRead($pdo, function (PDO $pdo) use ($startYear, $endYear) {
+    // 2(b)(iv) Overdue Equipment Items
+    $overdueItems = $pdo->query("
+        SELECT l.LoanID, b.BorrowerName, b.BorrowerEmail, b.BorrowerPhone,
+               li.EquipmentID, e.Model, li.DueDate,
+               DATEDIFF(CURDATE(), li.DueDate) AS DaysOverdue
+        FROM LOAN_ITEM li
+        JOIN LOAN l ON li.LoanID = l.LoanID
+        JOIN BORROWER b ON l.BorrowerID = b.BorrowerID
+        JOIN EQUIPMENT e ON li.EquipmentID = e.EquipmentID
+        WHERE li.ReturnDate IS NULL AND li.DueDate < CURDATE()
+        ORDER BY DaysOverdue DESC
+    ")->fetchAll();
 
-// 2(b)(v) Quarterly Loans within selected year range
-$stmtQuarter = $pdo->prepare("
-    SELECT YEAR(l.LoanDate) AS LoanYear,
-           CONCAT('Q', QUARTER(l.LoanDate)) AS LoanQuarter,
-           et.TypeName, b.BorrowerType,
-           COUNT(DISTINCT l.LoanID) AS TotalLoans,
-           COUNT(li.EquipmentID) AS TotalItemsIssued
-    FROM LOAN l
-    JOIN BORROWER b ON l.BorrowerID = b.BorrowerID
-    JOIN LOAN_ITEM li ON l.LoanID = li.LoanID
-    JOIN EQUIPMENT e ON li.EquipmentID = e.EquipmentID
-    JOIN EQUIPMENT_TYPE et ON e.TypeID = et.TypeID
-    WHERE YEAR(l.LoanDate) BETWEEN ? AND ?
-    GROUP BY YEAR(l.LoanDate), QUARTER(l.LoanDate), et.TypeName, b.BorrowerType
-    ORDER BY LoanYear DESC, QUARTER(l.LoanDate) DESC, et.TypeName, b.BorrowerType
-");
-$stmtQuarter->execute([$startYear, $endYear]);
-$quarterlyReport = $stmtQuarter->fetchAll();
+    // 2(b)(v) Quarterly Loans within selected year range
+    $stmtQuarter = $pdo->prepare("
+        SELECT YEAR(l.LoanDate) AS LoanYear,
+               CONCAT('Q', QUARTER(l.LoanDate)) AS LoanQuarter,
+               et.TypeName, b.BorrowerType,
+               COUNT(DISTINCT l.LoanID) AS TotalLoans,
+               COUNT(li.EquipmentID) AS TotalItemsIssued
+        FROM LOAN l
+        JOIN BORROWER b ON l.BorrowerID = b.BorrowerID
+        JOIN LOAN_ITEM li ON l.LoanID = li.LoanID
+        JOIN EQUIPMENT e ON li.EquipmentID = e.EquipmentID
+        JOIN EQUIPMENT_TYPE et ON e.TypeID = et.TypeID
+        WHERE YEAR(l.LoanDate) BETWEEN ? AND ?
+        GROUP BY YEAR(l.LoanDate), CONCAT('Q', QUARTER(l.LoanDate)), et.TypeName, b.BorrowerType
+        ORDER BY LoanYear DESC, LoanQuarter DESC, et.TypeName, b.BorrowerType
+    ");
+    $stmtQuarter->execute([$startYear, $endYear]);
+    $quarterlyReport = $stmtQuarter->fetchAll();
 
-// 2(b)(v) Annual Loans within selected year range
-$stmtAnnual = $pdo->prepare("
-    SELECT YEAR(l.LoanDate) AS LoanYear,
-           et.TypeName, b.BorrowerType,
-           COUNT(DISTINCT l.LoanID) AS TotalLoans,
-           COUNT(li.EquipmentID) AS TotalItemsIssued
-    FROM LOAN l
-    JOIN BORROWER b ON l.BorrowerID = b.BorrowerID
-    JOIN LOAN_ITEM li ON l.LoanID = li.LoanID
-    JOIN EQUIPMENT e ON li.EquipmentID = e.EquipmentID
-    JOIN EQUIPMENT_TYPE et ON e.TypeID = et.TypeID
-    WHERE YEAR(l.LoanDate) BETWEEN ? AND ?
-    GROUP BY YEAR(l.LoanDate), et.TypeName, b.BorrowerType
-    ORDER BY LoanYear DESC, et.TypeName, b.BorrowerType
-");
-$stmtAnnual->execute([$startYear, $endYear]);
-$annualReport = $stmtAnnual->fetchAll();
+    // 2(b)(v) Annual Loans within selected year range
+    $stmtAnnual = $pdo->prepare("
+        SELECT YEAR(l.LoanDate) AS LoanYear,
+               et.TypeName, b.BorrowerType,
+               COUNT(DISTINCT l.LoanID) AS TotalLoans,
+               COUNT(li.EquipmentID) AS TotalItemsIssued
+        FROM LOAN l
+        JOIN BORROWER b ON l.BorrowerID = b.BorrowerID
+        JOIN LOAN_ITEM li ON l.LoanID = li.LoanID
+        JOIN EQUIPMENT e ON li.EquipmentID = e.EquipmentID
+        JOIN EQUIPMENT_TYPE et ON e.TypeID = et.TypeID
+        WHERE YEAR(l.LoanDate) BETWEEN ? AND ?
+        GROUP BY YEAR(l.LoanDate), et.TypeName, b.BorrowerType
+        ORDER BY LoanYear DESC, et.TypeName, b.BorrowerType
+    ");
+    $stmtAnnual->execute([$startYear, $endYear]);
+    $annualReport = $stmtAnnual->fetchAll();
+
+    return [$overdueItems, $quarterlyReport, $annualReport];
+}, true);
 ?>
 
 <div class="page-header">

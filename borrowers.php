@@ -9,40 +9,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     try {
         if ($action === 'add') {
-            $pdo->beginTransaction();
-            $stmt = $pdo->prepare("INSERT INTO BORROWER (BorrowerID, BorrowerName, BorrowerEmail, BorrowerPhone, BorrowerType) VALUES (?, ?, ?, ?, ?)");
-            $stmt->execute([
-                trim($_POST['BorrowerID']),
-                trim($_POST['BorrowerName']),
-                trim($_POST['BorrowerEmail']),
-                trim($_POST['BorrowerPhone']),
-                $_POST['BorrowerType']
-            ]);
-            if ($_POST['BorrowerType'] === 'Student') {
-                $stmt2 = $pdo->prepare("INSERT INTO STUDENT (BorrowerID, Programme, StudyYear) VALUES (?, ?, ?)");
-                $stmt2->execute([trim($_POST['BorrowerID']), trim($_POST['Programme']), (int)$_POST['StudyYear']]);
-            } else {
-                $stmt2 = $pdo->prepare("INSERT INTO STAFF (BorrowerID, Department, OfficeExtension) VALUES (?, ?, ?)");
-                $stmt2->execute([trim($_POST['BorrowerID']), trim($_POST['Department']), trim($_POST['OfficeExtension'])]);
-            }
-            $pdo->commit();
+            withRepeatableRead($pdo, function (PDO $pdo) {
+                $stmt = $pdo->prepare("INSERT INTO BORROWER (BorrowerID, BorrowerName, BorrowerEmail, BorrowerPhone, BorrowerType) VALUES (?, ?, ?, ?, ?)");
+                $stmt->execute([
+                    trim($_POST['BorrowerID']),
+                    trim($_POST['BorrowerName']),
+                    trim($_POST['BorrowerEmail']),
+                    trim($_POST['BorrowerPhone']),
+                    $_POST['BorrowerType']
+                ]);
+                if ($_POST['BorrowerType'] === 'Student') {
+                    $stmt2 = $pdo->prepare("INSERT INTO STUDENT (BorrowerID, Programme, StudyYear) VALUES (?, ?, ?)");
+                    $stmt2->execute([trim($_POST['BorrowerID']), trim($_POST['Programme']), (int)$_POST['StudyYear']]);
+                } else {
+                    $stmt2 = $pdo->prepare("INSERT INTO STAFF (BorrowerID, Department, OfficeExtension) VALUES (?, ?, ?)");
+                    $stmt2->execute([trim($_POST['BorrowerID']), trim($_POST['Department']), trim($_POST['OfficeExtension'])]);
+                }
+            });
             $msg = "Borrower added successfully.";
         } elseif ($action === 'update') {
-            $stmt = $pdo->prepare("UPDATE BORROWER SET BorrowerName = ?, BorrowerEmail = ?, BorrowerPhone = ? WHERE BorrowerID = ?");
-            $stmt->execute([
-                trim($_POST['BorrowerName']),
-                trim($_POST['BorrowerEmail']),
-                trim($_POST['BorrowerPhone']),
-                trim($_POST['BorrowerID'])
-            ]);
+            $borrowerId = trim($_POST['BorrowerID']);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($borrowerId) {
+                $stmtLock = $pdo->prepare("SELECT BorrowerID FROM BORROWER WHERE BorrowerID = ? FOR UPDATE");
+                $stmtLock->execute([$borrowerId]);
+                if (!$stmtLock->fetch()) {
+                    throw new Exception("Borrower not found.");
+                }
+                $stmt = $pdo->prepare("UPDATE BORROWER SET BorrowerName = ?, BorrowerEmail = ?, BorrowerPhone = ? WHERE BorrowerID = ?");
+                $stmt->execute([
+                    trim($_POST['BorrowerName']),
+                    trim($_POST['BorrowerEmail']),
+                    trim($_POST['BorrowerPhone']),
+                    $borrowerId
+                ]);
+            });
             $msg = "Borrower updated successfully.";
         } elseif ($action === 'delete') {
-            $stmt = $pdo->prepare("DELETE FROM BORROWER WHERE BorrowerID = ?");
-            $stmt->execute([trim($_POST['BorrowerID'])]);
+            $borrowerId = trim($_POST['BorrowerID']);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($borrowerId) {
+                $stmtLock = $pdo->prepare("SELECT BorrowerID FROM BORROWER WHERE BorrowerID = ? FOR UPDATE");
+                $stmtLock->execute([$borrowerId]);
+                if (!$stmtLock->fetch()) {
+                    throw new Exception("Borrower not found.");
+                }
+                $stmt = $pdo->prepare("DELETE FROM BORROWER WHERE BorrowerID = ?");
+                $stmt->execute([$borrowerId]);
+            });
             $msg = "Borrower deleted successfully.";
         }
     } catch (Exception $e) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
         $err = "Operation failed: " . $e->getMessage();
     }
 }

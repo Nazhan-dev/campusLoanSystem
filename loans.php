@@ -19,54 +19,76 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception("Please select at least one equipment item.");
             }
 
-            // Transaction + Row-Level Locking to prevent double active loans
-            $pdo->beginTransaction();
+            // Sort EquipmentIDs so concurrent transactions acquire row locks in deterministic order (prevents deadlocks)
+            $equipIds = array_values(array_unique(array_map('trim', $equipIds)));
+            sort($equipIds, SORT_STRING);
 
-            $stmtLoan = $pdo->prepare("INSERT INTO LOAN (LoanID, LoanDate, BorrowerID, OfficerID) VALUES (?, ?, ?, ?)");
-            $stmtLoan->execute([$loanId, $loanDate, $borrowerId, $officerId]);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($loanId, $loanDate, $borrowerId, $officerId, $equipIds) {
+                // Pessimistic row-level lock (FOR UPDATE) on each requested EQUIPMENT row before inserting LOAN
+                $stmtLock = $pdo->prepare("
+                    SELECT e.EquipmentID, e.Model, e.AvailabilityStatus, et.StandardLoanDays
+                    FROM EQUIPMENT e
+                    JOIN EQUIPMENT_TYPE et ON e.TypeID = et.TypeID
+                    WHERE e.EquipmentID = ?
+                    FOR UPDATE
+                ");
 
-            $stmtLock = $pdo->prepare("
-                SELECT e.EquipmentID, e.Model, e.AvailabilityStatus, et.StandardLoanDays
-                FROM EQUIPMENT e
-                JOIN EQUIPMENT_TYPE et ON e.TypeID = et.TypeID
-                WHERE e.EquipmentID = ?
-                FOR UPDATE
-            ");
-            $stmtItem = $pdo->prepare("INSERT INTO LOAN_ITEM (LoanID, EquipmentID, DueDate) VALUES (?, ?, DATE_ADD(?, INTERVAL ? DAY))");
-            $stmtUpd  = $pdo->prepare("UPDATE EQUIPMENT SET AvailabilityStatus = 'On Loan' WHERE EquipmentID = ?");
-
-            foreach ($equipIds as $eqId) {
-                $stmtLock->execute([$eqId]);
-                $eq = $stmtLock->fetch();
-                if (!$eq || $eq['AvailabilityStatus'] !== 'Available') {
-                    throw new Exception("Item $eqId is not available (Status: " . ($eq['AvailabilityStatus'] ?? 'Unknown') . "). Transaction rolled back.");
+                $lockedItems = [];
+                foreach ($equipIds as $eqId) {
+                    $stmtLock->execute([$eqId]);
+                    $eq = $stmtLock->fetch();
+                    if (!$eq || $eq['AvailabilityStatus'] !== 'Available') {
+                        throw new Exception("Item $eqId is not available (Status: " . ($eq['AvailabilityStatus'] ?? 'Unknown') . "). Transaction rolled back.");
+                    }
+                    $lockedItems[] = $eq;
                 }
-                $stmtItem->execute([$loanId, $eqId, $loanDate, (int)$eq['StandardLoanDays']]);
-                $stmtUpd->execute([$eqId]);
-            }
 
-            $pdo->commit();
+                $stmtLoan = $pdo->prepare("INSERT INTO LOAN (LoanID, LoanDate, BorrowerID, OfficerID) VALUES (?, ?, ?, ?)");
+                $stmtLoan->execute([$loanId, $loanDate, $borrowerId, $officerId]);
+
+                $stmtItem = $pdo->prepare("INSERT INTO LOAN_ITEM (LoanID, EquipmentID, DueDate) VALUES (?, ?, DATE_ADD(?, INTERVAL ? DAY))");
+                $stmtUpd  = $pdo->prepare("UPDATE EQUIPMENT SET AvailabilityStatus = 'On Loan' WHERE EquipmentID = ?");
+
+                foreach ($lockedItems as $eq) {
+                    $stmtItem->execute([$loanId, $eq['EquipmentID'], $loanDate, (int)$eq['StandardLoanDays']]);
+                    $stmtUpd->execute([$eq['EquipmentID']]);
+                }
+            });
+
             $msg = "Loan $loanId issued successfully with " . count($equipIds) . " item(s).";
 
         } elseif ($action === 'return_item') {
-            $loanId    = $_POST['LoanID'];
-            $equipId   = $_POST['EquipmentID'];
+            $loanId    = trim($_POST['LoanID']);
+            $equipId   = trim($_POST['EquipmentID']);
             $retDate   = $_POST['ReturnDate'];
             $retCond   = $_POST['ReturnCondition'];
 
-            $pdo->beginTransaction();
-            $stmtRet = $pdo->prepare("UPDATE LOAN_ITEM SET ReturnDate = ?, ReturnCondition = ? WHERE LoanID = ? AND EquipmentID = ? AND ReturnDate IS NULL");
-            $stmtRet->execute([$retDate, $retCond, $loanId, $equipId]);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($loanId, $equipId, $retDate, $retCond) {
+                // Pessimistic row-level locks on LOAN_ITEM and EQUIPMENT prevent concurrent double-returns
+                $stmtLockItem = $pdo->prepare("SELECT ReturnDate FROM LOAN_ITEM WHERE LoanID = ? AND EquipmentID = ? FOR UPDATE");
+                $stmtLockItem->execute([$loanId, $equipId]);
+                $loanItem = $stmtLockItem->fetch();
+                if (!$loanItem) {
+                    throw new Exception("Loan item record not found.");
+                }
+                if ($loanItem['ReturnDate'] !== null) {
+                    throw new Exception("Item $equipId from Loan $loanId was already returned on {$loanItem['ReturnDate']}.");
+                }
 
-            $newAvail = ($retCond === 'Damaged') ? 'Maintenance' : 'Available';
-            $stmtEq  = $pdo->prepare("UPDATE EQUIPMENT SET ConditionStatus = ?, AvailabilityStatus = ? WHERE EquipmentID = ?");
-            $stmtEq->execute([$retCond, $newAvail, $equipId]);
+                $stmtLockEq = $pdo->prepare("SELECT EquipmentID FROM EQUIPMENT WHERE EquipmentID = ? FOR UPDATE");
+                $stmtLockEq->execute([$equipId]);
 
-            $pdo->commit();
+                $stmtRet = $pdo->prepare("UPDATE LOAN_ITEM SET ReturnDate = ?, ReturnCondition = ? WHERE LoanID = ? AND EquipmentID = ? AND ReturnDate IS NULL");
+                $stmtRet->execute([$retDate, $retCond, $loanId, $equipId]);
+
+                $newAvail = ($retCond === 'Damaged') ? 'Under Maintenance' : 'Available';
+                $stmtEq  = $pdo->prepare("UPDATE EQUIPMENT SET ConditionStatus = ?, AvailabilityStatus = ? WHERE EquipmentID = ?");
+                $stmtEq->execute([$retCond, $newAvail, $equipId]);
+            });
+
             $msg = "Item $equipId from Loan $loanId returned separately.";
         }
     } catch (Exception $e) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
         $err = $e->getMessage();
     }
 }

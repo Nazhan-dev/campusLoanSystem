@@ -2,24 +2,28 @@
 require_once 'config/db.php';
 include 'includes/header.php';
 
-$totalBorrowers = $pdo->query("SELECT COUNT(*) FROM BORROWER")->fetchColumn();
-$totalEquip     = $pdo->query("SELECT COUNT(*) FROM EQUIPMENT")->fetchColumn();
-$availEquip     = $pdo->query("SELECT COUNT(*) FROM EQUIPMENT WHERE AvailabilityStatus = 'Available'")->fetchColumn();
-$activeLoans    = $pdo->query("SELECT COUNT(*) FROM LOAN_ITEM WHERE ReturnDate IS NULL")->fetchColumn();
-$overdueCount   = $pdo->query("SELECT COUNT(*) FROM LOAN_ITEM WHERE ReturnDate IS NULL AND DueDate < CURDATE()")->fetchColumn();
+[$totalBorrowers, $totalEquip, $availEquip, $activeLoans, $overdueCount, $recentLoans] = withRepeatableRead($pdo, function (PDO $pdo) {
+    $totalBorrowers = $pdo->query("SELECT COUNT(*) FROM BORROWER")->fetchColumn();
+    $totalEquip     = $pdo->query("SELECT COUNT(*) FROM EQUIPMENT")->fetchColumn();
+    $availEquip     = $pdo->query("SELECT COUNT(*) FROM EQUIPMENT WHERE AvailabilityStatus = 'Available'")->fetchColumn();
+    $activeLoans    = $pdo->query("SELECT COUNT(*) FROM LOAN_ITEM WHERE ReturnDate IS NULL")->fetchColumn();
+    $overdueCount   = $pdo->query("SELECT COUNT(*) FROM LOAN_ITEM WHERE ReturnDate IS NULL AND DueDate < CURDATE()")->fetchColumn();
 
-$recentLoans = $pdo->query("
-    SELECT l.LoanID, l.LoanDate, b.BorrowerName, b.BorrowerType, o.OfficerName,
-           COUNT(li.EquipmentID) AS ItemCount,
-           SUM(CASE WHEN li.ReturnDate IS NULL THEN 1 ELSE 0 END) AS UnreturnedCount
-    FROM LOAN l
-    JOIN BORROWER b ON l.BorrowerID = b.BorrowerID
-    JOIN OFFICER o ON l.OfficerID = o.OfficerID
-    LEFT JOIN LOAN_ITEM li ON l.LoanID = li.LoanID
-    GROUP BY l.LoanID, l.LoanDate, b.BorrowerName, b.BorrowerType, o.OfficerName
-    ORDER BY l.LoanDate DESC, l.LoanID DESC
-    LIMIT 6
-")->fetchAll();
+    $recentLoans = $pdo->query("
+        SELECT l.LoanID, l.LoanDate, b.BorrowerName, b.BorrowerType, o.OfficerName,
+               COUNT(li.EquipmentID) AS ItemCount,
+               SUM(CASE WHEN li.ReturnDate IS NULL THEN 1 ELSE 0 END) AS UnreturnedCount
+        FROM LOAN l
+        JOIN BORROWER b ON l.BorrowerID = b.BorrowerID
+        JOIN OFFICER o ON l.OfficerID = o.OfficerID
+        LEFT JOIN LOAN_ITEM li ON l.LoanID = li.LoanID
+        GROUP BY l.LoanID, l.LoanDate, b.BorrowerName, b.BorrowerType, o.OfficerName
+        ORDER BY l.LoanDate DESC, l.LoanID DESC
+        LIMIT 6
+    ")->fetchAll();
+
+    return [$totalBorrowers, $totalEquip, $availEquip, $activeLoans, $overdueCount, $recentLoans];
+}, true);
 ?>
 
 <div class="page-header">
