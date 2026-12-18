@@ -51,6 +51,13 @@ $officers = $pdo->query("
     GROUP BY o.OfficerID, o.OfficerName, o.OfficerEmail
     ORDER BY o.OfficerID
 ")->fetchAll();
+
+$editOfficer = null;
+if (isset($_GET['edit']) && trim($_GET['edit']) !== '') {
+    $stmtEdit = $pdo->prepare("SELECT OfficerID, OfficerName, OfficerEmail FROM OFFICER WHERE OfficerID = ?");
+    $stmtEdit->execute([trim($_GET['edit'])]);
+    $editOfficer = $stmtEdit->fetch() ?: null;
+}
 ?>
 
 <div class="page-header">
@@ -60,6 +67,32 @@ $officers = $pdo->query("
 <?php if ($msg): ?><div class="alert alert-success"><?= htmlspecialchars($msg) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="alert alert-danger"><?= htmlspecialchars($err) ?></div><?php endif; ?>
 
+<?php if ($editOfficer): ?>
+<div class="card">
+    <h3>Edit Officer — <?= htmlspecialchars($editOfficer['OfficerID']) ?></h3>
+    <form method="post">
+        <input type="hidden" name="action" value="update">
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Officer ID</label>
+                <input type="text" name="OfficerID" value="<?= htmlspecialchars($editOfficer['OfficerID']) ?>" readonly>
+            </div>
+            <div class="form-group">
+                <label>Officer Name</label>
+                <input type="text" name="OfficerName" value="<?= htmlspecialchars($editOfficer['OfficerName']) ?>" required>
+            </div>
+            <div class="form-group">
+                <label>UNIMAS Email</label>
+                <input type="email" name="OfficerEmail" value="<?= htmlspecialchars($editOfficer['OfficerEmail']) ?>" required>
+            </div>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:8px;">
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+            <a href="officers.php" class="btn btn-gold">Cancel</a>
+        </div>
+    </form>
+</div>
+<?php else: ?>
 <div class="card">
     <h3>Add New Officer</h3>
     <form method="post">
@@ -83,6 +116,7 @@ $officers = $pdo->query("
         </div>
     </form>
 </div>
+<?php endif; ?>
 
 <div class="card">
     <h3>Registered Officers</h3>
@@ -105,6 +139,7 @@ $officers = $pdo->query("
                     <td><?= htmlspecialchars($o['OfficerEmail']) ?></td>
                     <td><?= (int)$o['HandledLoans'] ?></td>
                     <td>
+                        <a href="officers.php?edit=<?= urlencode($o['OfficerID']) ?>" class="btn btn-gold btn-sm">Edit</a>
                         <form method="post" style="display:inline;" onsubmit="return confirm('Delete officer <?= htmlspecialchars($o['OfficerID']) ?>?');">
                             <input type="hidden" name="action" value="delete">
                             <input type="hidden" name="OfficerID" value="<?= htmlspecialchars($o['OfficerID']) ?>">

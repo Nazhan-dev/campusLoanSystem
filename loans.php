@@ -216,6 +216,7 @@ $loanRecords = $pdo->query("
                                 <select name="ReturnCondition" style="padding:3px;font-size:0.78rem;">
                                     <option value="Good">Good</option>
                                     <option value="Fair">Fair</option>
+                                    <option value="Poor">Poor</option>
                                     <option value="Damaged">Damaged</option>
                                 </select>
                                 <button type="submit" class="btn btn-primary btn-sm">Return</button>

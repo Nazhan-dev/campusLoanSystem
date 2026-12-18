@@ -30,9 +30,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'update') {
             $borrowerId = trim($_POST['BorrowerID']);
             withRepeatableRead($pdo, function (PDO $pdo) use ($borrowerId) {
-                $stmtLock = $pdo->prepare("SELECT BorrowerID FROM BORROWER WHERE BorrowerID = ? FOR UPDATE");
+                $stmtLock = $pdo->prepare("SELECT BorrowerID, BorrowerType FROM BORROWER WHERE BorrowerID = ? FOR UPDATE");
                 $stmtLock->execute([$borrowerId]);
-                if (!$stmtLock->fetch()) {
+                $existing = $stmtLock->fetch();
+                if (!$existing) {
                     throw new Exception("Borrower not found.");
                 }
                 $stmt = $pdo->prepare("UPDATE BORROWER SET BorrowerName = ?, BorrowerEmail = ?, BorrowerPhone = ? WHERE BorrowerID = ?");
@@ -42,6 +43,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     trim($_POST['BorrowerPhone']),
                     $borrowerId
                 ]);
+                if ($existing['BorrowerType'] === 'Student') {
+                    $stmt2 = $pdo->prepare("UPDATE STUDENT SET Programme = ?, StudyYear = ? WHERE BorrowerID = ?");
+                    $stmt2->execute([trim($_POST['Programme']), (int)$_POST['StudyYear'], $borrowerId]);
+                } else {
+                    $stmt2 = $pdo->prepare("UPDATE STAFF SET Department = ?, OfficeExtension = ? WHERE BorrowerID = ?");
+                    $stmt2->execute([trim($_POST['Department']), trim($_POST['OfficeExtension']), $borrowerId]);
+                }
             });
             $msg = "Borrower updated successfully.";
         } elseif ($action === 'delete') {
@@ -83,6 +91,20 @@ $sql .= "
     ORDER BY b.BorrowerType, b.BorrowerID
 ";
 $borrowers = $pdo->query($sql)->fetchAll();
+
+$editBorrower = null;
+if (isset($_GET['edit']) && trim($_GET['edit']) !== '') {
+    $stmtEdit = $pdo->prepare("
+        SELECT b.BorrowerID, b.BorrowerName, b.BorrowerEmail, b.BorrowerPhone, b.BorrowerType,
+               s.Programme, s.StudyYear, st.Department, st.OfficeExtension
+        FROM BORROWER b
+        LEFT JOIN STUDENT s ON b.BorrowerID = s.BorrowerID
+        LEFT JOIN STAFF st ON b.BorrowerID = st.BorrowerID
+        WHERE b.BorrowerID = ?
+    ");
+    $stmtEdit->execute([trim($_GET['edit'])]);
+    $editBorrower = $stmtEdit->fetch() ?: null;
+}
 ?>
 
 <div class="page-header">
@@ -97,6 +119,59 @@ $borrowers = $pdo->query($sql)->fetchAll();
 <?php if ($msg): ?><div class="alert alert-success"><?= htmlspecialchars($msg) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="alert alert-danger"><?= htmlspecialchars($err) ?></div><?php endif; ?>
 
+<?php if ($editBorrower): ?>
+<div class="card">
+    <h3>Edit Borrower — <?= htmlspecialchars($editBorrower['BorrowerID']) ?></h3>
+    <form method="post">
+        <input type="hidden" name="action" value="update">
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Borrower ID</label>
+                <input type="text" name="BorrowerID" value="<?= htmlspecialchars($editBorrower['BorrowerID']) ?>" readonly>
+            </div>
+            <div class="form-group">
+                <label>Full Name</label>
+                <input type="text" name="BorrowerName" value="<?= htmlspecialchars($editBorrower['BorrowerName']) ?>" required>
+            </div>
+            <div class="form-group">
+                <label>UNIMAS Email</label>
+                <input type="email" name="BorrowerEmail" value="<?= htmlspecialchars($editBorrower['BorrowerEmail']) ?>" required>
+            </div>
+            <div class="form-group">
+                <label>Phone</label>
+                <input type="text" name="BorrowerPhone" value="<?= htmlspecialchars($editBorrower['BorrowerPhone']) ?>" required>
+            </div>
+            <div class="form-group">
+                <label>Borrower Type</label>
+                <input type="text" value="<?= htmlspecialchars($editBorrower['BorrowerType']) ?>" readonly>
+            </div>
+            <?php if ($editBorrower['BorrowerType'] === 'Student'): ?>
+                <div class="form-group">
+                    <label>Programme (Student)</label>
+                    <input type="text" name="Programme" value="<?= htmlspecialchars($editBorrower['Programme'] ?? '') ?>" required>
+                </div>
+                <div class="form-group">
+                    <label>Study Year (1-6)</label>
+                    <input type="number" name="StudyYear" min="1" max="6" value="<?= (int)($editBorrower['StudyYear'] ?? 1) ?>" required>
+                </div>
+            <?php else: ?>
+                <div class="form-group">
+                    <label>Faculty / Department (Staff)</label>
+                    <input type="text" name="Department" value="<?= htmlspecialchars($editBorrower['Department'] ?? '') ?>" required>
+                </div>
+                <div class="form-group">
+                    <label>Office Extension (Staff)</label>
+                    <input type="text" name="OfficeExtension" value="<?= htmlspecialchars($editBorrower['OfficeExtension'] ?? '') ?>" required>
+                </div>
+            <?php endif; ?>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:8px;">
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+            <a href="borrowers.php" class="btn btn-gold">Cancel</a>
+        </div>
+    </form>
+</div>
+<?php else: ?>
 <div class="card">
     <h3>Add New Borrower</h3>
     <form method="post">
@@ -147,6 +222,7 @@ $borrowers = $pdo->query($sql)->fetchAll();
         </div>
     </form>
 </div>
+<?php endif; ?>
 
 <div class="card">
     <h3>Registered Borrowers (Grouped by Type — Requirement 2b-i)</h3>
@@ -184,6 +260,7 @@ $borrowers = $pdo->query($sql)->fetchAll();
                     <td><strong><?= (int)$b['TotalLoans'] ?></strong></td>
                     <td><strong><?= (int)$b['CurrentlyBorrowed'] ?></strong></td>
                     <td>
+                        <a href="borrowers.php?edit=<?= urlencode($b['BorrowerID']) ?>" class="btn btn-gold btn-sm">Edit</a>
                         <form method="post" style="display:inline;" onsubmit="return confirm('Delete borrower <?= htmlspecialchars($b['BorrowerID']) ?>?');">
                             <input type="hidden" name="action" value="delete">
                             <input type="hidden" name="BorrowerID" value="<?= htmlspecialchars($b['BorrowerID']) ?>">

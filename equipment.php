@@ -51,6 +51,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->execute([$equipId]);
             });
             $msg = "Equipment deleted.";
+        } elseif ($action === 'add_type') {
+            withRepeatableRead($pdo, function (PDO $pdo) {
+                $stmt = $pdo->prepare("INSERT INTO EQUIPMENT_TYPE (TypeID, TypeName, StandardLoanDays) VALUES (?, ?, ?)");
+                $stmt->execute([
+                    trim($_POST['TypeID']),
+                    trim($_POST['TypeName']),
+                    (int)$_POST['StandardLoanDays']
+                ]);
+            });
+            $msg = "Equipment type added.";
+        } elseif ($action === 'update_type') {
+            $typeId = trim($_POST['TypeID']);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($typeId) {
+                $stmtLock = $pdo->prepare("SELECT TypeID FROM EQUIPMENT_TYPE WHERE TypeID = ? FOR UPDATE");
+                $stmtLock->execute([$typeId]);
+                if (!$stmtLock->fetch()) {
+                    throw new Exception("Equipment type not found.");
+                }
+                $stmt = $pdo->prepare("UPDATE EQUIPMENT_TYPE SET TypeName = ?, StandardLoanDays = ? WHERE TypeID = ?");
+                $stmt->execute([
+                    trim($_POST['TypeName']),
+                    (int)$_POST['StandardLoanDays'],
+                    $typeId
+                ]);
+            });
+            $msg = "Equipment type updated.";
+        } elseif ($action === 'delete_type') {
+            $typeId = trim($_POST['TypeID']);
+            withRepeatableRead($pdo, function (PDO $pdo) use ($typeId) {
+                $stmtLock = $pdo->prepare("SELECT TypeID FROM EQUIPMENT_TYPE WHERE TypeID = ? FOR UPDATE");
+                $stmtLock->execute([$typeId]);
+                if (!$stmtLock->fetch()) {
+                    throw new Exception("Equipment type not found.");
+                }
+                $stmt = $pdo->prepare("DELETE FROM EQUIPMENT_TYPE WHERE TypeID = ?");
+                $stmt->execute([$typeId]);
+            });
+            $msg = "Equipment type deleted.";
         }
     } catch (Exception $e) {
         $err = "Operation failed: " . $e->getMessage();
@@ -114,6 +152,7 @@ $history = $pdo->query("
                 <select name="ConditionStatus">
                     <option value="Good">Good</option>
                     <option value="Fair">Fair</option>
+                    <option value="Poor">Poor</option>
                     <option value="Damaged">Damaged</option>
                 </select>
             </div>
@@ -122,7 +161,7 @@ $history = $pdo->query("
                 <select name="AvailabilityStatus">
                     <option value="Available">Available</option>
                     <option value="Under Maintenance">Under Maintenance</option>
-                    <option value="Maintenance">Maintenance</option>
+                    <option value="Retired">Retired</option>
                 </select>
             </div>
         </div>
@@ -153,7 +192,8 @@ $history = $pdo->query("
                 <?php
                     $badgeClass = 'badge-available';
                     if ($it['AvailabilityStatus'] === 'On Loan') $badgeClass = 'badge-onloan';
-                    if ($it['AvailabilityStatus'] === 'Maintenance' || $it['AvailabilityStatus'] === 'Under Maintenance') $badgeClass = 'badge-maintenance';
+                    if ($it['AvailabilityStatus'] === 'Under Maintenance') $badgeClass = 'badge-maintenance';
+                    if ($it['AvailabilityStatus'] === 'Retired') $badgeClass = 'badge-retired';
                 ?>
                 <tr>
                     <td><strong><?= htmlspecialchars($it['EquipmentID']) ?></strong></td>
@@ -168,12 +208,12 @@ $history = $pdo->query("
                             <input type="hidden" name="action" value="update">
                             <input type="hidden" name="EquipmentID" value="<?= htmlspecialchars($it['EquipmentID']) ?>">
                             <select name="ConditionStatus" style="padding:4px;font-size:0.8rem;">
-                                <?php foreach (['Good', 'Fair', 'Damaged'] as $c): ?>
+                                <?php foreach (['Good', 'Fair', 'Poor', 'Damaged'] as $c): ?>
                                     <option value="<?= $c ?>" <?= $it['ConditionStatus'] === $c ? 'selected' : '' ?>><?= $c ?></option>
                                 <?php endforeach; ?>
                             </select>
                             <select name="AvailabilityStatus" style="padding:4px;font-size:0.8rem;">
-                                <?php foreach (['Available', 'On Loan', 'Under Maintenance', 'Maintenance'] as $a): ?>
+                                <?php foreach (['Available', 'On Loan', 'Under Maintenance', 'Retired'] as $a): ?>
                                     <option value="<?= $a ?>" <?= $it['AvailabilityStatus'] === $a ? 'selected' : '' ?>><?= $a ?></option>
                                 <?php endforeach; ?>
                             </select>
@@ -182,6 +222,65 @@ $history = $pdo->query("
                         <form method="post" style="display:inline;" onsubmit="return confirm('Delete <?= htmlspecialchars($it['EquipmentID']) ?>?');">
                             <input type="hidden" name="action" value="delete">
                             <input type="hidden" name="EquipmentID" value="<?= htmlspecialchars($it['EquipmentID']) ?>">
+                            <button type="submit" class="btn btn-danger btn-sm">Del</button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <h3>Equipment Types</h3>
+    <form method="post" style="margin-bottom:16px;">
+        <input type="hidden" name="action" value="add_type">
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Type ID</label>
+                <input type="text" name="TypeID" placeholder="e.g. T012" required>
+            </div>
+            <div class="form-group">
+                <label>Type Name</label>
+                <input type="text" name="TypeName" placeholder="e.g. Audio Recorder" required>
+            </div>
+            <div class="form-group">
+                <label>Standard Loan Days</label>
+                <input type="number" name="StandardLoanDays" min="1" value="7" required>
+            </div>
+        </div>
+        <div style="margin-top:12px;">
+            <button type="submit" class="btn btn-primary">Add Equipment Type</button>
+        </div>
+    </form>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Type ID</th>
+                    <th>Type Name</th>
+                    <th>Standard Loan Days</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($types as $t): ?>
+                <tr>
+                    <td><strong><?= htmlspecialchars($t['TypeID']) ?></strong></td>
+                    <td><?= htmlspecialchars($t['TypeName']) ?></td>
+                    <td><?= (int)$t['StandardLoanDays'] ?> days</td>
+                    <td>
+                        <form method="post" style="display:inline-flex;gap:4px;align-items:center;">
+                            <input type="hidden" name="action" value="update_type">
+                            <input type="hidden" name="TypeID" value="<?= htmlspecialchars($t['TypeID']) ?>">
+                            <input type="text" name="TypeName" value="<?= htmlspecialchars($t['TypeName']) ?>" required style="padding:4px 6px;font-size:0.8rem;width:140px;">
+                            <input type="number" name="StandardLoanDays" value="<?= (int)$t['StandardLoanDays'] ?>" min="1" required style="padding:4px 6px;font-size:0.8rem;width:70px;">
+                            <button type="submit" class="btn btn-gold btn-sm">Save</button>
+                        </form>
+                        <form method="post" style="display:inline;" onsubmit="return confirm('Delete type <?= htmlspecialchars($t['TypeID']) ?>?');">
+                            <input type="hidden" name="action" value="delete_type">
+                            <input type="hidden" name="TypeID" value="<?= htmlspecialchars($t['TypeID']) ?>">
                             <button type="submit" class="btn btn-danger btn-sm">Del</button>
                         </form>
                     </td>

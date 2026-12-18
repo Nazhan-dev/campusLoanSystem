@@ -296,6 +296,7 @@ tr:hover td {
 .badge-available   { background: var(--success-bg); color: var(--success-text); }
 .badge-onloan      { background: var(--warn-bg);    color: var(--warn-text); }
 .badge-maintenance { background: var(--danger-bg);  color: var(--danger-text); }
+.badge-retired     { background: #E2E8F0; color: #334155; }
 .badge-student     { background: #DBEAFE; color: #1E40AF; }
 .badge-staff       { background: #F3E8FF; color: #6B21A8; }
 
