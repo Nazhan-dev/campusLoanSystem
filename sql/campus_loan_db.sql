@@ -100,7 +100,7 @@ CREATE TABLE `EQUIPMENT` (
 
 LOCK TABLES `EQUIPMENT` WRITE;
 /*!40000 ALTER TABLE `EQUIPMENT` DISABLE KEYS */;
-INSERT INTO `EQUIPMENT` VALUES ('E001','SN001','Asus Tuf-A15','Good','Available','T001'),('E002','SN002','HP Victus-15','Good','Available','T001'),('E003','SN003','Lenovo Loq-15','Good','Available','T001'),('E004','SN004','Samsung Galaxy Tab S8','Good','Available','T004'),('E005','SN005','Epson EB-X06','Fair','On Loan','T005'),('E006','SN006','Shure SM58','Good','Available','T006'),('E007','SN007','JBL PartyBox 110','Good','Available','T007'),('E008','SN008','Dell P2422H','Good','Under Maintenance','T008'),('E009','SN009','Logitech C920','Good','Available','T009'),('E010','SN010','Manfrotto Compact Action','Good','On Loan','T010'),('E011','SN011','Canon EOS 2000D','Good','On Loan','T011');
+INSERT INTO `EQUIPMENT` VALUES ('E001','SN001','Asus Tuf-A15','Good','Available','T001'),('E002','SN002','HP Victus-15','Good','Available','T001'),('E003','SN003','Lenovo Loq-15','Good','Available','T001'),('E004','SN004','Samsung Galaxy Tab S8','Good','Available','T004'),('E005','SN005','Epson EB-X06','Fair','On Loan','T005'),('E006','SN006','Shure SM58','Good','Available','T006'),('E007','SN007','JBL PartyBox 110','Good','Available','T007'),('E008','SN008','Dell P2422H','Good','Under Maintenance','T008'),('E009','SN009','Logitech C920','Good','On Loan','T009'),('E010','SN010','Manfrotto Compact Action','Good','On Loan','T010'),('E011','SN011','Canon EOS 2000D','Good','On Loan','T011');
 /*!40000 ALTER TABLE `EQUIPMENT` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
@@ -247,7 +247,7 @@ CREATE TABLE `LOAN` (
 
 LOCK TABLES `LOAN` WRITE;
 /*!40000 ALTER TABLE `LOAN` DISABLE KEYS */;
-INSERT INTO `LOAN` VALUES ('L001','2026-07-12','B001','OF001'),('L002','2026-07-26','B002','OF002'),('L003','2026-11-03','B002','OF003'),('L004','2026-11-04','B007','OF004'),('L005','2026-11-05','B003','OF005'),('L006','2026-09-01','B004','OF001'),('L007','2026-10-05','B008','OF002'),('L008','2026-09-10','B005','OF003'),('L009','2026-12-10','B009','OF004'),('L010','2026-12-14','B010','OF005');
+INSERT INTO `LOAN` VALUES ('L001','2026-07-12','B001','OF001'),('L002','2026-07-26','B002','OF002'),('L003','2026-11-03','B002','OF003'),('L004','2026-11-04','B007','OF004'),('L005','2026-11-05','B003','OF005'),('L006','2026-09-01','B004','OF001'),('L007','2026-10-05','B008','OF002'),('L008','2026-09-10','B005','OF003'),('L009','2026-12-10','B009','OF004'),('L010','2026-12-14','B010','OF005'),('L011','2025-05-10','B001','OF001'),('L012','2025-10-15','B006','OF002'),('L013','2026-02-18','B003','OF003'),('L014','2026-12-01','B004','OF004');
 /*!40000 ALTER TABLE `LOAN` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -279,7 +279,7 @@ CREATE TABLE `LOAN_ITEM` (
 
 LOCK TABLES `LOAN_ITEM` WRITE;
 /*!40000 ALTER TABLE `LOAN_ITEM` DISABLE KEYS */;
-INSERT INTO `LOAN_ITEM` VALUES ('L001','E001','2026-11-09','2026-08-24','Good'),('L001','E002','2026-11-09','2026-09-13','Good'),('L002','E003','2026-11-23','2026-08-19','Good'),('L003','E004','2026-12-01','2026-11-25','Good'),('L004','E005','2026-12-02',NULL,NULL),('L005','E006','2026-11-12','2026-11-10','Good'),('L006','E007','2026-09-08','2026-09-07','Good'),('L007','E008','2026-10-19','2026-10-15','Good'),('L008','E009','2026-09-17','2026-09-22','Good'),('L009','E010','2026-12-24',NULL,NULL),('L010','E006','2026-12-21','2026-12-16','Good'),('L010','E011','2026-12-28',NULL,NULL);
+INSERT INTO `LOAN_ITEM` VALUES ('L001','E001','2026-11-09','2026-08-24','Good'),('L001','E002','2026-11-09','2026-09-13','Good'),('L002','E003','2026-11-23','2026-08-19','Good'),('L003','E004','2026-12-01','2026-11-25','Good'),('L004','E005','2026-12-02',NULL,NULL),('L005','E006','2026-11-12','2026-11-10','Good'),('L006','E007','2026-09-08','2026-09-07','Good'),('L007','E008','2026-10-19','2026-10-15','Good'),('L008','E009','2026-09-17','2026-09-22','Good'),('L009','E010','2026-12-24',NULL,NULL),('L010','E006','2026-12-21','2026-12-16','Good'),('L010','E011','2026-12-28',NULL,NULL),('L011','E004','2025-06-07','2025-06-02','Good'),('L011','E006','2025-05-17','2025-05-16','Good'),('L012','E001','2026-02-12','2026-01-20','Good'),('L012','E009','2025-10-22','2025-10-21','Good'),('L013','E007','2026-02-25','2026-02-24','Good'),('L014','E009','2026-12-08',NULL,NULL);
 /*!40000 ALTER TABLE `LOAN_ITEM` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
