@@ -1,14 +1,15 @@
 -- Member 4: Nor Ridhwan bin Zainudin (108337)
 -- COMMIT AND ROLLBACK DEMO (Terminal 1)
-------------------------------------------------
+--------------------------------------------------------------------
 
---Check existing equpment loans before starting transaction
+-- Check existing equipment loans before starting
 SELECT * FROM LOAN_ITEM ORDER BY LoanID, EquipmentID;
 
--- #1 Start transaction
+-- 1A. COMMIT test (L015): both E001 and E002 are available
+-- STEP 1: Start transaction 
 START TRANSACTION;
 
--- #2 Insert values
+-- STEP 2: Insert Values (L015 + E001 + E002)
 INSERT INTO LOAN (LoanID, LoanDate, BorrowerID, OfficerID)
 VALUES ('L015', '2026-12-20', 'B001', 'OF001');
 
@@ -18,48 +19,61 @@ VALUES ('L015', 'E001', '2026-12-27', NULL, NULL);
 INSERT INTO LOAN_ITEM (LoanID, EquipmentID, DueDate, ReturnDate, ReturnCondition)
 VALUES ('L015', 'E002', '2026-12-27', NULL, NULL);
 
--- #3 Permanently save the loan header and both equipment item rows
+-- STEP 3: Commit transaction (saves L015 and its LOAN_ITEM rows)
 COMMIT;
 
--- #4 Verify L015 was saved properly
+-- Verify L015 was saved
 SELECT * FROM LOAN WHERE LoanID = 'L015';
 SELECT * FROM LOAN_ITEM WHERE LoanID = 'L015';
 
--- #5 Undo L016 and its first LOAN_ITEM (E004) so no partial loan remains
+
+-- 1B. ROLLBACK test (L016): E004 is available, but E005 is already active (L004)
+-- STEP 1: Start transaction
+START TRANSACTION;
+
+-- STEP 2: Insert Values (L016 + E004)
+INSERT INTO LOAN (LoanID, LoanDate, BorrowerID, OfficerID)
+VALUES ('L016', '2026-12-20', 'B002', 'OF002');
+
+INSERT INTO LOAN_ITEM (LoanID, EquipmentID, DueDate, ReturnDate, ReturnCondition)
+VALUES ('L016', 'E004', '2026-12-27', NULL, NULL);
+
+-- Conflict check: E005 currently has ReturnDate IS NULL on L004, so this insert should be rejected
+SELECT LoanID, EquipmentID, ReturnDate
+FROM LOAN_ITEM
+WHERE EquipmentID = 'E005' AND ReturnDate IS NULL;
+
+-- Undo L016 and its first LOAN_ITEM (E004)
 ROLLBACK;
 
--- #6 Verify both LOAN and LOAN_ITEM for L016 were completely removed (0 rows returned)
+-- Verify both tables return Empty set for L016
 SELECT * FROM LOAN WHERE LoanID = 'L016';
 SELECT * FROM LOAN_ITEM WHERE LoanID = 'L016';
 
 
+-- TWO-SESSION ROW-LEVEL LOCKING DEMO (L018)
+-- Run in two independent Terminal 1 and Terminal 2
+--------------------------------------------------------------------
 
--- TWO SESSIONS DEMO (Terminal 1 & Terminal 2)
--- RUN IN TWO SEPARATE TERMINALS SIMULTANEOUSLY TO SEE THE EFFECT OF TRANSACTION ISOLATION LEVELS
------------------------------------------------------------------------------------
-
--- #STEP 1 - TERMINAL 1: Lock E004 rows and check availability (do NOT commit yet)
+-- STEP 1 (Terminal 1): Start transaction and lock E004 rows
 START TRANSACTION;
-SELECT * FROM LOAN_ITEM WHERE EquipmentID = 'E004' FOR UPDATE; -- Acquires exclusive row lock
+SELECT * FROM LOAN_ITEM WHERE EquipmentID = 'E004' FOR UPDATE;
 
--- #STEP 2 - TERMINAL 2: Attempt to lock the same E004 rows (will WAIT until Step 3 commits)
+-- STEP 2 (Terminal 2): Attempt to lock E004 rows (waits until Terminal 1 commits)
 START TRANSACTION;
-SELECT * FROM LOAN_ITEM WHERE EquipmentID = 'E004' FOR UPDATE; -- Blocked by Terminal 1 lock
+SELECT * FROM LOAN_ITEM WHERE EquipmentID = 'E004' FOR UPDATE;
 
--- #STEP 3 - TERMINAL 1: Issue E004 under Loan L018 and COMMIT (releases the lock)
+-- STEP 3 (Terminal 1): Insert L018 + E004 and COMMIT (releases lock; Terminal 2 unblocks)
 INSERT INTO LOAN (LoanID, LoanDate, BorrowerID, OfficerID)
 VALUES ('L018', '2026-12-20', 'B003', 'OF003');
 
 INSERT INTO LOAN_ITEM (LoanID, EquipmentID, DueDate, ReturnDate, ReturnCondition)
 VALUES ('L018', 'E004', '2026-12-27', NULL, NULL);
+COMMIT;
 
--- #STEP 4 - TERMINAL 1: Saves L018 and immediately unblocks Terminal 2
-COMMIT; 
+-- STEP 4 (Terminal 2): After unblocking and seeing active L018, reject with ROLLBACK
+ROLLBACK;
 
--- #STEP 5 - TERMINAL 2: After unblocking, Terminal 2 sees L018 is active -> reject
--- Cancels the second officer's request so no duplicate loan is created
-ROLLBACK; 
-
--- #STEP 5 - VERIFICATION: Confirm E004 has only ONE active loan (L018)
+-- STEP 5 (Terminal 1): Verify E004 has only ONE active loan (L018)
 SELECT * FROM LOAN_ITEM
 WHERE EquipmentID = 'E004' AND ReturnDate IS NULL;
