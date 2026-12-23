@@ -1,6 +1,7 @@
 -- Member 4: Nor Ridhwan bin Zainudin (108337)
--- COMMIT AND ROLLBACK DEMO (Terminal 1)
---------------------------------------------------------------------
+-- Part 2(c)(i): COMMIT AND ROLLBACK DEMO (Terminal 1)
+-- -----------------------------------------------------------------
+
 
 -- Check existing equipment loans before starting
 SELECT * FROM LOAN_ITEM ORDER BY LoanID, EquipmentID;
@@ -51,9 +52,10 @@ SELECT * FROM LOAN WHERE LoanID = 'L016';
 SELECT * FROM LOAN_ITEM WHERE LoanID = 'L016';
 
 
--- TWO-SESSION ROW-LEVEL LOCKING DEMO (L018)
+-- Part 2(c)(ii): TWO-SESSION ROW-LEVEL LOCKING DEMO (L018)
 -- Run in two independent Terminal 1 and Terminal 2
---------------------------------------------------------------------
+-- -----------------------------------------------------------------
+
 
 -- STEP 1 (Terminal 1): Start transaction and lock E004 rows
 START TRANSACTION;
